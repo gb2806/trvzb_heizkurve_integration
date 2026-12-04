@@ -57,6 +57,20 @@ CONF_MAX_TEMP = "max_temp"
 CONF_STEP = "target_step"
 CONF_INITIAL_TARGET = "initial_target"
 
+CONF_HUMIDITY = "humidity_sensor"
+CONF_SENSOR_AGGREGATE = "sensor_aggregate"
+CONF_SEND_DEADBAND = "send_deadband"
+CONF_HOLD_OFFSET = "hold_offset"
+CONF_PRESET_COMFORT = "preset_comfort"
+CONF_PRESET_ECO = "preset_eco"
+CONF_PRESET_SLEEP = "preset_sleep"
+CONF_PRESET_AWAY = "preset_away"
+
+AGG_MEAN = "mean"
+AGG_MEDIAN = "median"
+AGG_MIN = "min"
+AGG_MAX = "max"
+
 CONF_RESET_ON_OFF = "reset_on_off"
 CONF_RESET_MODE = "reset_mode"
 
@@ -108,6 +122,13 @@ ROOM_DEFAULTS = {
     CONF_RESET_ON_OFF: True,
     CONF_RESET_MODE: RESET_SOFT,
     CONF_WINDOWS: [],
+    CONF_SENSOR_AGGREGATE: AGG_MEAN,
+    CONF_SEND_DEADBAND: 0.2,
+    CONF_HOLD_OFFSET: 0.0,
+    CONF_PRESET_COMFORT: 21.0,
+    CONF_PRESET_ECO: 18.0,
+    CONF_PRESET_SLEEP: 17.0,
+    CONF_PRESET_AWAY: 15.0,
 }
 
 # Wie lange ein Problem bestehen muss, bis eine Warnung erscheint (Sekunden)

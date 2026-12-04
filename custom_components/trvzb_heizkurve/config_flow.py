@@ -20,13 +20,19 @@ from .const import (
     CONF_ENTRY_TYPE,
     CONF_FADE_BAND,
     CONF_FALLBACK_OFFSET,
+    CONF_HOLD_OFFSET,
     CONF_HOT_TOL,
+    CONF_HUMIDITY,
     CONF_INITIAL_TARGET,
     CONF_LOAD_FACTOR,
     CONF_MAX,
     CONF_MAX_TEMP,
     CONF_MIN_TEMP,
     CONF_NAME,
+    CONF_PRESET_AWAY,
+    CONF_PRESET_COMFORT,
+    CONF_PRESET_ECO,
+    CONF_PRESET_SLEEP,
     CONF_OFFSET_MAX,
     CONF_OFFSET_MIN,
     CONF_OFFSET_MODE,
@@ -37,6 +43,8 @@ from .const import (
     CONF_RESET_MODE,
     CONF_RESET_ON_OFF,
     CONF_ROOM_SENSOR,
+    CONF_SEND_DEADBAND,
+    CONF_SENSOR_AGGREGATE,
     CONF_SENSOR_MAX_AGE,
     CONF_SENSOR_STRATEGY,
     CONF_SLOPE,
@@ -49,6 +57,10 @@ from .const import (
     CONF_WINDOW_OPEN_DELAY,
     CONF_WINDOW_TEMP,
     CONF_WINDOWS,
+    AGG_MAX,
+    AGG_MEAN,
+    AGG_MEDIAN,
+    AGG_MIN,
     CURVE_ACTUAL,
     CURVE_SETPOINT,
     DOMAIN,
@@ -100,6 +112,12 @@ OPTION_LABELS = {
         STRAT_CAL_IND: "Kalibrierung je Thermostat einzeln",
         STRAT_CAL_MEAN: "Kalibrierung gemeinsam (Mittelwert)",
     },
+    "sensor_aggregate": {
+        AGG_MEAN: "Durchschnitt (empfohlen)",
+        AGG_MEDIAN: "Median (unempfindlich gegen Ausreißer)",
+        AGG_MIN: "Niedrigster Wert (der kälteste Sensor zählt)",
+        AGG_MAX: "Höchster Wert (der wärmste Sensor zählt)",
+    },
     "reset_mode": {
         RESET_SOFT: "Sanft: nur zurück auf internen Sensor (empfohlen)",
         RESET_STRICT: "Streng: interner Sensor UND Kalibrierung auf 0",
@@ -115,6 +133,12 @@ def _dropdown(options: list[str], key: str):
             mode=sel.SelectSelectorMode.DROPDOWN,
         )
     )
+
+
+def _as_list(value) -> list[str]:
+    if not value:
+        return []
+    return [value] if isinstance(value, str) else list(value)
 
 
 def _d(data: dict, key: str, defaults: dict):
@@ -145,8 +169,13 @@ def _basic_schema(d: dict, *, with_name: bool) -> vol.Schema:
             vol.Required(CONF_TRVS, default=d.get(CONF_TRVS, vol.UNDEFINED)): sel.EntitySelector(
                 sel.EntitySelectorConfig(domain="climate", multiple=True)
             ),
-            vol.Required(CONF_ROOM_SENSOR, default=d.get(CONF_ROOM_SENSOR, vol.UNDEFINED)): sel.EntitySelector(
-                sel.EntitySelectorConfig(domain="sensor", device_class="temperature")
+            vol.Required(
+                CONF_ROOM_SENSOR, default=_as_list(d.get(CONF_ROOM_SENSOR)) or vol.UNDEFINED
+            ): sel.EntitySelector(
+                sel.EntitySelectorConfig(domain="sensor", device_class="temperature", multiple=True)
+            ),
+            vol.Optional(CONF_HUMIDITY, default=_as_list(d.get(CONF_HUMIDITY))): sel.EntitySelector(
+                sel.EntitySelectorConfig(domain="sensor", device_class="humidity", multiple=True)
             ),
             vol.Required(CONF_CURVE_ENTITY, default=d.get(CONF_CURVE_ENTITY, vol.UNDEFINED)): sel.EntitySelector(
                 sel.EntitySelectorConfig(domain="sensor")
@@ -165,6 +194,18 @@ def _basic_schema(d: dict, *, with_name: bool) -> vol.Schema:
     return vol.Schema(s)
 
 
+def _presets_schema(d: dict) -> vol.Schema:
+    g = lambda k: _d(d, k, ROOM_DEFAULTS)  # noqa: E731
+    return vol.Schema(
+        {
+            vol.Required(CONF_PRESET_COMFORT, default=g(CONF_PRESET_COMFORT)): _num(5, 30, 0.5, "°C"),
+            vol.Required(CONF_PRESET_ECO, default=g(CONF_PRESET_ECO)): _num(5, 30, 0.5, "°C"),
+            vol.Required(CONF_PRESET_SLEEP, default=g(CONF_PRESET_SLEEP)): _num(5, 30, 0.5, "°C"),
+            vol.Required(CONF_PRESET_AWAY, default=g(CONF_PRESET_AWAY)): _num(5, 30, 0.5, "°C"),
+        }
+    )
+
+
 def _advanced_schema(d: dict) -> vol.Schema:
     g = lambda k: _d(d, k, ROOM_DEFAULTS)  # noqa: E731
     return vol.Schema(
@@ -173,6 +214,11 @@ def _advanced_schema(d: dict) -> vol.Schema:
                 [MODE_FADE, MODE_DEMAND, MODE_ALWAYS], "offset_mode"
             ),
             vol.Required(CONF_FADE_BAND, default=g(CONF_FADE_BAND)): _num(0, 3, 0.1, "K"),
+            vol.Required(CONF_HOLD_OFFSET, default=g(CONF_HOLD_OFFSET)): _num(0, 1, 0.1, "K"),
+            vol.Required(CONF_SENSOR_AGGREGATE, default=g(CONF_SENSOR_AGGREGATE)): _dropdown(
+                [AGG_MEAN, AGG_MEDIAN, AGG_MIN, AGG_MAX], "sensor_aggregate"
+            ),
+            vol.Required(CONF_SEND_DEADBAND, default=g(CONF_SEND_DEADBAND)): _num(0, 1, 0.1, "K"),
             vol.Required(CONF_CURVE_TARGET, default=g(CONF_CURVE_TARGET)): _dropdown(
                 [CURVE_ACTUAL, CURVE_SETPOINT], "curve_target"
             ),
@@ -271,9 +317,18 @@ class TrvzbOptionsFlow(OptionsFlow):
                 return self.async_create_entry(data=user_input)
             return self.async_show_form(step_id="init", data_schema=_house_schema(current))
         if user_input is not None:
+            user_input.setdefault(CONF_HUMIDITY, [])
+            user_input.setdefault(CONF_WINDOWS, [])
             self._collected = user_input
-            return await self.async_step_advanced()
+            return await self.async_step_presets()
         return self.async_show_form(step_id="init", data_schema=_basic_schema(current, with_name=True))
+
+    async def async_step_presets(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        current = {**self.config_entry.data, **self.config_entry.options, **self._collected}
+        if user_input is not None:
+            self._collected = {**self._collected, **user_input}
+            return await self.async_step_advanced()
+        return self.async_show_form(step_id="presets", data_schema=_presets_schema(current))
 
     async def async_step_advanced(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         current = {**self.config_entry.data, **self.config_entry.options, **self._collected}

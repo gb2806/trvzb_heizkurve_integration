@@ -11,6 +11,21 @@ def clamp(value: float, lo: float, hi: float) -> float:
     return max(lo, min(hi, value))
 
 
+def aggregate(values: list[float], mode: str) -> float:
+    """Fasst mehrere Sensorwerte zusammen (Durchschnitt, Median, Min, Max)."""
+    if not values:
+        raise ValueError("keine Werte")
+    if mode == "min":
+        return min(values)
+    if mode == "max":
+        return max(values)
+    if mode == "median":
+        v = sorted(values)
+        n = len(v)
+        return v[n // 2] if n % 2 else (v[n // 2 - 1] + v[n // 2]) / 2
+    return sum(values) / len(values)
+
+
 def curve_offset(t_out: float, base: float, slope: float, ref: float, maximum: float) -> float:
     """Kurve = min(Maximum, Basis + Steigung * max(0, Referenz - Außentemperatur))."""
     return round(min(maximum, base + slope * max(0.0, ref - t_out)), 2)
@@ -28,6 +43,7 @@ def effective_offset(
     deficit: float,
     heating_wanted: bool,
     demand_active: bool,
+    hold: float = 0.0,
 ) -> float:
     """Offset im Raum: (Kurve * Heizlast + Abweichung), begrenzt, dann abgeblendet."""
     if not heating_wanted:
@@ -39,7 +55,11 @@ def effective_offset(
         factor = 1.0 if demand_active else 0.0
     else:  # fade
         factor = clamp(deficit / fade_band, 0.0, 1.0) if fade_band > 0 else 1.0
-    return round(raw * factor, 2)
+    result = raw * factor
+    if hold > 0:
+        # Erhaltungs-Offset: Ventil bleibt leicht offen, bis der Raum Soll + hold erreicht
+        result = max(result, min(hold, raw))
+    return round(result, 2)
 
 
 @dataclass
@@ -70,6 +90,7 @@ def build_plan(
     fade_band: float,
     curve_target: str,
     reset_on_off: bool,
+    hold: float = 0.0,
 ) -> Plan:
     final_mode = "heat" if (heating_wanted and not (window_open and window_action == "off")) else "off"
     win_low = window_open and window_action in ("lower", "reset")
@@ -95,6 +116,7 @@ def build_plan(
             deficit=deficit,
             heating_wanted=heating_wanted,
             demand_active=demand_active,
+            hold=hold,
         )
         if window_open:
             offset = 0.0

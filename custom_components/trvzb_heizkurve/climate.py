@@ -7,6 +7,7 @@ from datetime import timedelta
 
 from homeassistant.components import persistent_notification
 from homeassistant.components.climate import ClimateEntity, ClimateEntityFeature, HVACAction, HVACMode
+from homeassistant.components.climate.const import PRESET_AWAY, PRESET_COMFORT, PRESET_ECO, PRESET_NONE, PRESET_SLEEP
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import ATTR_TEMPERATURE, STATE_UNAVAILABLE, STATE_UNKNOWN, UnitOfTemperature
 from homeassistant.core import Event, HomeAssistant, callback
@@ -27,12 +28,18 @@ from .const import (
     CONF_DEVIATION,
     CONF_FADE_BAND,
     CONF_FALLBACK_OFFSET,
+    CONF_HOLD_OFFSET,
     CONF_HOT_TOL,
+    CONF_HUMIDITY,
     CONF_INITIAL_TARGET,
     CONF_LOAD_FACTOR,
     CONF_MAX_TEMP,
     CONF_MIN_TEMP,
     CONF_NAME,
+    CONF_PRESET_AWAY,
+    CONF_PRESET_COMFORT,
+    CONF_PRESET_ECO,
+    CONF_PRESET_SLEEP,
     CONF_OFFSET_MAX,
     CONF_OFFSET_MIN,
     CONF_OFFSET_MODE,
@@ -41,6 +48,8 @@ from .const import (
     CONF_RESET_MODE,
     CONF_RESET_ON_OFF,
     CONF_ROOM_SENSOR,
+    CONF_SEND_DEADBAND,
+    CONF_SENSOR_AGGREGATE,
     CONF_SENSOR_MAX_AGE,
     CONF_SENSOR_STRATEGY,
     CONF_STEP,
@@ -61,7 +70,7 @@ from .const import (
     STRAT_CAL_MEAN,
     STRAT_EXTERNAL,
 )
-from .logic import Plan, WindowTracker, build_plan, clamp
+from .logic import Plan, WindowTracker, aggregate, build_plan, clamp
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -86,6 +95,15 @@ def _attr_num(state, attr: str) -> float | None:
         return None
 
 
+def _as_list(value) -> list[str]:
+    """Alte Einträge speichern einen Sensor als Text, neue als Liste."""
+    if not value:
+        return []
+    if isinstance(value, str):
+        return [value]
+    return list(value)
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
     async_add_entities([RoomThermostat(entry)])
 
@@ -99,8 +117,12 @@ class RoomThermostat(ClimateEntity, RestoreEntity):
     _attr_temperature_unit = UnitOfTemperature.CELSIUS
     _attr_hvac_modes = [HVACMode.HEAT, HVACMode.OFF]
     _attr_supported_features = (
-        ClimateEntityFeature.TARGET_TEMPERATURE | ClimateEntityFeature.TURN_ON | ClimateEntityFeature.TURN_OFF
+        ClimateEntityFeature.TARGET_TEMPERATURE
+        | ClimateEntityFeature.TURN_ON
+        | ClimateEntityFeature.TURN_OFF
+        | ClimateEntityFeature.PRESET_MODE
     )
+    _attr_preset_modes = [PRESET_NONE, PRESET_COMFORT, PRESET_ECO, PRESET_SLEEP, PRESET_AWAY]
     _attr_icon = "mdi:radiator"
 
     def __init__(self, entry: ConfigEntry) -> None:
@@ -120,6 +142,20 @@ class RoomThermostat(ClimateEntity, RestoreEntity):
         self._heating = False
         self._plan: Plan | None = None
         self._room: float | None = None
+        self._sensors = _as_list(c[CONF_ROOM_SENSOR])
+        self._humidity_sensors = _as_list(c.get(CONF_HUMIDITY))
+        self._sensor_values: dict[str, float | None] = {}
+        self._humidity: int | None = None
+        self._preset = PRESET_NONE
+        self._preset_temps = {
+            PRESET_COMFORT: float(c[CONF_PRESET_COMFORT]),
+            PRESET_ECO: float(c[CONF_PRESET_ECO]),
+            PRESET_SLEEP: float(c[CONF_PRESET_SLEEP]),
+            PRESET_AWAY: float(c[CONF_PRESET_AWAY]),
+        }
+        self._force = False  # Keep-alive: Wert unabhängig von der Mindeständerung senden
+        self._force_now = False
+        self._last_sent: dict[str, float] = {}
         self._window_open = False
         self._fallback_active = False
         self._windows = WindowTracker(
@@ -142,6 +178,9 @@ class RoomThermostat(ClimateEntity, RestoreEntity):
         if last is not None:
             if last.state in (HVACMode.HEAT, HVACMode.OFF):
                 self._hvac_mode = HVACMode(last.state)
+            lp = last.attributes.get("preset_mode")
+            if lp in self._preset_temps:
+                self._preset = lp
             t = last.attributes.get(ATTR_TEMPERATURE)
             if t is not None:
                 try:
@@ -149,8 +188,16 @@ class RoomThermostat(ClimateEntity, RestoreEntity):
                 except (TypeError, ValueError):
                     pass
 
+        if self._preset in self._preset_temps:
+            self._target = clamp(self._preset_temps[self._preset], self._attr_min_temp, self._attr_max_temp)
         c = self._cfg
-        watched = [c[CONF_ROOM_SENSOR], c[CONF_CURVE_ENTITY], *c[CONF_WINDOWS], *c[CONF_TRVS]]
+        watched = [
+            *self._sensors,
+            *self._humidity_sensors,
+            c[CONF_CURVE_ENTITY],
+            *c[CONF_WINDOWS],
+            *c[CONF_TRVS],
+        ]
         self.async_on_remove(async_track_state_change_event(self.hass, watched, self._handle_event))
         # Keep-alive: verhindert, dass der TRV auf seinen internen Sensor zurückfällt
         self.async_on_remove(
@@ -186,6 +233,7 @@ class RoomThermostat(ClimateEntity, RestoreEntity):
 
     @callback
     def _interval_cb(self, _now) -> None:
+        self._force = True
         self.hass.async_create_task(self._async_control())
 
     @callback
@@ -216,9 +264,18 @@ class RoomThermostat(ClimateEntity, RestoreEntity):
         return self._room
 
     @property
+    def preset_mode(self) -> str:
+        return self._preset
+
+    @property
+    def current_humidity(self) -> int | None:
+        return self._humidity
+
+    @property
     def extra_state_attributes(self) -> dict:
         plan = self._plan
         return {
+            "raumsensoren": self._sensor_values,
             "heizkurven_offset": plan.offset if plan else None,
             "trv_soll": plan.setpoint if plan else None,
             "trv_gemeldete_temperatur": plan.send_temp if plan else None,
@@ -231,6 +288,18 @@ class RoomThermostat(ClimateEntity, RestoreEntity):
         if (t := kwargs.get(ATTR_TEMPERATURE)) is None:
             return
         self._target = clamp(float(t), self._attr_min_temp, self._attr_max_temp)
+        self._preset = PRESET_NONE  # manuelle Änderung beendet die Schnellauswahl
+        self.async_write_ha_state()
+        await self._async_control()
+
+    async def async_set_preset_mode(self, preset_mode: str) -> None:
+        if preset_mode == PRESET_NONE:
+            self._preset = PRESET_NONE
+        elif preset_mode in self._preset_temps:
+            self._preset = preset_mode
+            self._target = clamp(self._preset_temps[preset_mode], self._attr_min_temp, self._attr_max_temp)
+        else:
+            return
         self.async_write_ha_state()
         await self._async_control()
 
@@ -299,14 +368,27 @@ class RoomThermostat(ClimateEntity, RestoreEntity):
         hass = self.hass
         now = time.time()
 
-        # ---- Raumsensor
-        room_state = hass.states.get(c[CONF_ROOM_SENSOR])
-        room = _num(room_state)
+        self._force_now = self._force
+        self._force = False
+
+        # ---- Raumsensoren: Durchschnitt/Median/Min/Max über alle gültigen
         max_age = float(c[CONF_SENSOR_MAX_AGE])
+        values: dict[str, float | None] = {}
+        for sid in self._sensors:
+            st = hass.states.get(sid)
+            val = _num(st)
+            if val is not None and max_age > 0 and st is not None and self._age_s(st, "last_reported") > max_age * 60:
+                val = None  # veraltet
+            values[sid] = val
+        valid = [v for v in values.values() if v is not None]
+        room = round(aggregate(valid, c[CONF_SENSOR_AGGREGATE]), 2) if valid else None
         room_ok = room is not None
-        if room_ok and max_age > 0 and room_state is not None:
-            room_ok = self._age_s(room_state, "last_reported") <= max_age * 60
         self._room = room
+        self._sensor_values = values
+
+        # ---- Luftfeuchtigkeit (nur Anzeige)
+        hums = [h for h in (_num(hass.states.get(x)) for x in self._humidity_sensors) if h is not None]
+        self._humidity = round(sum(hums) / len(hums)) if hums else None
 
         # ---- Heizkurve
         curve_val = _num(hass.states.get(c[CONF_CURVE_ENTITY]))
@@ -353,6 +435,7 @@ class RoomThermostat(ClimateEntity, RestoreEntity):
             fade_band=float(c[CONF_FADE_BAND]),
             curve_target=c[CONF_CURVE_TARGET],
             reset_on_off=bool(c[CONF_RESET_ON_OFF]),
+            hold=float(c[CONF_HOLD_OFFSET]),
         )
         self._plan = plan
         self._fallback_active = not room_ok
@@ -381,10 +464,20 @@ class RoomThermostat(ClimateEntity, RestoreEntity):
             problems.append(
                 (
                     "room_sensor",
-                    f"Raumsensor {c[CONF_ROOM_SENSOR]} ausgefallen oder veraltet: "
+                    f"Alle Raumsensoren ({', '.join(self._sensors)}) ausgefallen oder veraltet: "
                     "die Thermostate nutzen ihren internen Sensor (Fallback).",
                 )
             )
+        else:
+            for sid, val in values.items():
+                if val is None:
+                    problems.append(
+                        (
+                            f"room_sensor:{sid}",
+                            f"Raumsensor {sid} ausgefallen oder veraltet: "
+                            "der Wert wird aus den übrigen Sensoren berechnet.",
+                        )
+                    )
         if curve_fallback:
             problems.append(
                 ("curve", f"Heizkurve {c[CONF_CURVE_ENTITY]} nicht verfügbar: Ersatz-Offset wird verwendet.")
@@ -398,6 +491,7 @@ class RoomThermostat(ClimateEntity, RestoreEntity):
         hass = self.hass
         st = hass.states.get(trv)
         if st is None or st.state in _BAD:
+            self._last_sent.pop(trv, None)
             return (f"trv_unavailable:{trv}", f"Thermostat {trv} nicht erreichbar: wird übersprungen, die anderen laufen weiter.")
 
         ents = self._resolve(trv)
@@ -424,6 +518,7 @@ class RoomThermostat(ClimateEntity, RestoreEntity):
 
         if plan.reset:
             # Zurück auf internen Sensor (Fallback / Aus / Fenster-Reset)
+            self._last_sent.pop(trv, None)
             await select(int_opt)
             cal_now = _num(hass.states.get(ents["cal"])) if ents["cal"] else None
             if c[CONF_RESET_MODE] == RESET_STRICT and cal_now is not None and abs(cal_now) > 0.05:
@@ -435,13 +530,24 @@ class RoomThermostat(ClimateEntity, RestoreEntity):
         await set_mode()
         await set_setpoint()
         if plan.final_mode != "heat" or not room_ok or plan.send_temp is None:
+            self._last_sent.pop(trv, None)
             return None
 
         strategy = c[CONF_SENSOR_STRATEGY]
         if strategy == STRAT_EXTERNAL:
             if ents["ext"] and ents["sel"] and ext_opt:
+                changed_mode = sel_state is not None and sel_state.state != ext_opt
                 await select(ext_opt)
-                await self._call("number", "set_value", {"entity_id": ents["ext"], "value": plan.send_temp})
+                last = self._last_sent.get(trv)
+                # Mindeständerung: spart Funk und Batterie; Keep-alive sendet immer
+                if (
+                    self._force_now
+                    or changed_mode
+                    or last is None
+                    or abs(plan.send_temp - last) >= float(c[CONF_SEND_DEADBAND])
+                ):
+                    await self._call("number", "set_value", {"entity_id": ents["ext"], "value": plan.send_temp})
+                    self._last_sent[trv] = plan.send_temp
             else:
                 problem = (
                     f"trv_entities:{trv}",

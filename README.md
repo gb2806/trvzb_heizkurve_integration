@@ -22,6 +22,13 @@ Voraussetzung: HACS ist in deinem Home Assistant installiert. Ein privates Repo 
 5. Dann pro Raum **🛋️ Raum hinzufügen**: Thermostate, Raumsensor, Heizkurve, optional Fenster. Es entsteht ein Thermostat `climate.<raumname>`.
 6. **Umbenennen:** Heizkurve oder Raum → »Konfigurieren« → Name ändern. Feineinstellungen ebenfalls dort über »Konfigurieren« am Raum (Abschnitt ⚪ optional).
 
+## Schnellauswahl, Sensoren, Feuchte (ab 0.2.0)
+- **Voreinstellungen** am Thermostat: Komfort, Eco, Schlafen, Abwesend (= Urlaub). Temperaturen unter »Konfigurieren« → Schnellauswahl. Eine manuelle Temperaturänderung beendet die Voreinstellung.
+- **Mehrere Raumsensoren:** Durchschnitt (oder Median, Minimum, Maximum). Fällt einer aus oder ist veraltet, zählen die übrigen weiter, mit Warnung. Fallen alle aus: interner Sensor der Thermostate.
+- **Luftfeuchtigkeit:** optional, wird am Thermostat angezeigt (bei mehreren der Durchschnitt).
+- **Mindeständerung (Standard 0,2 K):** Ein neuer Wert geht erst an den Thermostat, wenn er sich um mindestens so viel geändert hat. Der Keep-alive sendet immer. Das spart Funk und Batterie.
+- **Erhaltungs-Offset (Standard 0 = aus):** Hält das Ventil bei Wunschtemperatur leicht offen, um die Temperatur zu halten. Der Raum kann um bis zu diesen Kelvin über den Wunsch steigen. Empfehlung 0 bis 0,3, schrittweise ausprobieren.
+
 ## Heizkurve ansehen und modellieren
 - Die vier Regler (Basis, Steigung, Referenz, Maximum) sind Entitäten und live änderbar (Gerät »Heizkurve Haus«).
 - Der Sensor `Heizkurve Offset` hat das Attribut `kurve` (Außentemperatur → Offset) für Diagramme, z. B. ApexCharts.

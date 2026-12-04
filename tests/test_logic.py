@@ -87,4 +87,22 @@ t5 = logic.WindowTracker(30, 60, 0)
 eff, _ = t5.update(0, [("a", "on", 600)])
 assert eff
 
+# --- Erhaltungs-Offset (hold) ---
+h0 = plan(room=22.0, target=22.0)
+assert h0.send_temp == 22.0
+h1 = plan(room=22.0, target=22.0, hold=0.3)
+assert h1.offset == 0.3 and h1.send_temp == 21.7  # Ventil bleibt leicht offen
+h2 = plan(room=22.3, target=22.0, hold=0.3)
+assert h2.send_temp == 22.0  # ab Soll + hold sieht der TRV das Soll -> schließt
+assert plan(room=20.0, hold=0.3).offset == 2.0  # hold ersetzt nie einen größeren Offset
+assert plan(room=22.0, target=22.0, hold=0.3, window_open=True).offset == 0.0
+assert plan(room=22.0, target=22.0, hold=0.3, heating_wanted=False).offset == 0.0
+
+# --- Mehrere Sensoren ---
+assert logic.aggregate([20, 22], "mean") == 21
+assert logic.aggregate([20, 22, 30], "median") == 22
+assert logic.aggregate([20, 22, 30, 31], "median") == 26
+assert logic.aggregate([20, 22], "min") == 20 and logic.aggregate([20, 22], "max") == 22
+assert logic.aggregate([21.5], "mean") == 21.5
+
 print("alle Tests ok")
