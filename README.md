@@ -5,10 +5,12 @@ die HA-Teile sind nur auf Syntax geprüft. Bitte zuerst mit einem Raum ausprobie
 
 ## Installation über HACS (empfohlen, per GitHub)
 1. Auf github.com ein neues Repository `trvzb_heizkurve` anlegen (Public) und den **Inhalt dieses Ordners** hochladen (»Add file → Upload files«, den Ordner `.github` nicht vergessen, er ist optional).
-2. In `custom_components/trvzb_heizkurve/manifest.json` `DEIN-NAME` durch deinen GitHub-Namen ersetzen.
+2. Die Links in `manifest.json` zeigen bereits auf `github.com/gb2806/trvzb_heizkurve`; das Repository sollte also genauso heißen.
 3. In Home Assistant: HACS → Menü (drei Punkte) → **Benutzerdefinierte Repositories** → URL des Repos eintragen → Kategorie **Integration** → Hinzufügen.
 4. In HACS »TRVZB Heizkurve« öffnen → Herunterladen → Home Assistant neu starten.
 5. Weiter bei »Einrichtung«. Updates: neue Dateien ins Repo hochladen, optional als »Release« veröffentlichen; HACS meldet dann ein Update.
+
+**Fehlersuche:** Fehler stehen in Einstellungen → System → Protokolle (Suche: `trvzb_heizkurve`). Für mehr Details `custom_components.trvzb_heizkurve: debug` unter `logger:` eintragen.
 
 Voraussetzung: HACS ist in deinem Home Assistant installiert. Ein privates Repo geht mit HACS nicht ohne Zugangsdaten, nimm ein öffentliches.
 
