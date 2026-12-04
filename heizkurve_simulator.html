@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Heizkurve Simulator</title>
+<style>
+:root{--bg:#fff;--fg:#1d2433;--mut:#6b7385;--card:#f4f6fa;--ac:#d9480f;--ac2:#1c7ed6;--bd:#d8dde8}
+@media(prefers-color-scheme:dark){:root{--bg:#14171f;--fg:#e8ebf2;--mut:#9aa3b8;--card:#1d2230;--bd:#2c3347;--ac:#ff922b;--ac2:#74c0fc}}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.45 system-ui,sans-serif;padding:16px;max-width:900px;margin-inline:auto}
+h1{font-size:1.3rem;margin:.2rem 0}h2{font-size:1rem;margin:1.2rem 0 .4rem}
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
+.c{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:10px 12px}
+label{display:flex;justify-content:space-between;font-size:.9rem}b{font-variant-numeric:tabular-nums}
+input[type=range]{width:100%}small{color:var(--mut)}
+canvas{width:100%;height:260px;background:var(--card);border:1px solid var(--bd);border-radius:10px}
+.k{font-size:1.1rem}
+</style></head><body>
+<h1>🌡️ Heizkurve Simulator</h1>
+<small>Spiele mit den Werten. Übertrage sie danach in die Regler »Heizkurve Haus« bzw. in die Raumeinstellungen.</small>
+
+<h2>🏠 Haus (gilt für alle Räume)</h2>
+<div class="g" id="house"></div>
+<h2>🛋️ Raum</h2>
+<div class="g" id="room"></div>
+
+<h2>Heizkurve: Abzug über der Außentemperatur</h2>
+<canvas id="c1" width="860" height="260"></canvas>
+<div class="c k" id="out1" style="margin-top:8px"></div>
+
+<h2>Abblenden: Was sieht das Thermostat, wenn der Raum sich der Wunschtemperatur nähert?</h2>
+<canvas id="c2" width="860" height="260"></canvas>
+<div class="c k" id="out2" style="margin-top:8px"></div>
+
+<script>
+const P={base:[0.5,0,3,0.1,'K','Basis'],slope:[0.08,0,0.3,0.01,'K/°C','Steigung'],ref:[18,10,25,0.5,'°C','Referenz (Heizgrenze)'],max:[5,0,10,0.1,'K','Maximum'],
+load:[1,0.3,3,0.05,'×','Heizlast-Faktor'],dev:[0,-5,5,0.1,'K','Raumabweichung'],omax:[6,0,12,0.1,'K','Größter Abzug im Raum'],
+target:[22,15,26,0.5,'°C','Wunschtemperatur'],band:[1,0,3,0.1,'K','Abblendbereich'],out:[-2,-20,25,1,'°C','Außentemperatur jetzt']};
+const V={};
+function mk(id,keys){const el=document.getElementById(id);keys.forEach(k=>{const [v,mi,ma,st,u,n]=P[k];V[k]=v;
+ const d=document.createElement('div');d.className='c';d.innerHTML=`<label>${n}<b id="v_${k}"></b></label><input type="range" min="${mi}" max="${ma}" step="${st}" value="${v}">`;
+ d.querySelector('input').oninput=e=>{V[k]=+e.target.value;draw()};el.appendChild(d)})}
+mk('house',['base','slope','ref','max','out']);mk('room',['load','dev','omax','target','band']);
+const curve=t=>Math.min(V.max,V.base+V.slope*Math.max(0,V.ref-t));
+const room=t=>Math.min(V.omax,Math.max(0,curve(t)*V.load+V.dev));
+function plot(cv,xs,ys,xl,yl,xr,yr,mark,col){const c=cv.getContext('2d'),W=cv.width,H=cv.height,m=40;c.clearRect(0,0,W,H);
+ const cs=getComputedStyle(document.body);const fg=cs.getPropertyValue('--mut'),ac=cs.getPropertyValue(col);
+ const X=x=>m+(x-xr[0])/(xr[1]-xr[0])*(W-m-10),Y=y=>H-28-(y-yr[0])/(yr[1]-yr[0])*(H-28-10);
+ c.strokeStyle=fg;c.fillStyle=fg;c.font='12px sans-serif';c.lineWidth=.5;
+ for(let i=0;i<=4;i++){const y=yr[0]+(yr[1]-yr[0])*i/4;c.beginPath();c.moveTo(m,Y(y));c.lineTo(W-10,Y(y));c.stroke();c.fillText(y.toFixed(1),2,Y(y)+4)}
+ for(let i=0;i<=5;i++){const x=xr[0]+(xr[1]-xr[0])*i/5;c.fillText(x.toFixed(x%1?1:0),X(x)-8,H-12)}
+ c.fillText(xl,W/2-30,H-1);c.save();c.translate(10,H/2+30);c.rotate(-Math.PI/2);c.fillText(yl,0,0);c.restore();
+ c.strokeStyle=ac;c.lineWidth=2.5;c.beginPath();xs.forEach((x,i)=>{i?c.lineTo(X(x),Y(ys[i])):c.moveTo(X(x),Y(ys[i]))});c.stroke();
+ if(mark){c.fillStyle=ac;c.beginPath();c.arc(X(mark[0]),Y(mark[1]),5,0,7);c.fill()}}
+function draw(){for(const k in V){document.getElementById('v_'+k).textContent=V[k]+' '+P[k][4]}
+ const xs=[];for(let t=-20;t<=25;t+=1)xs.push(t);
+ plot(document.getElementById('c1'),xs,xs.map(room),'Außentemperatur (°C)','Abzug (K)',[-20,25],[0,Math.max(1,V.omax)],[V.out,room(V.out)],'--ac');
+ document.getElementById('out1').innerHTML=`Bei <b>${V.out} °C</b> draußen: Haus-Kurve <b>${curve(V.out).toFixed(2)} K</b> → im Raum <b>${room(V.out).toFixed(2)} K</b> (Kurve × Heizlast + Abweichung, begrenzt).`;
+ const T=V.target,off=room(V.out),rs=[],ts=[];for(let r=T-3;r<=T+0.5;r+=0.05){rs.push(r);const f=V.band>0?Math.min(1,Math.max(0,(T-r)/V.band)):1;ts.push(r-off*f)}
+ plot(document.getElementById('c2'),rs,ts,'echte Raumtemperatur (°C)','Thermostat sieht (°C)',[T-3,T+0.5],[T-3-off,T+0.5],[T,T],'--ac2');
+ const ex=[T-1,T-0.5,T-0.1,T].map(r=>{const f=V.band>0?Math.min(1,Math.max(0,(T-r)/V.band)):1;return `Raum ${r.toFixed(1)} → Abzug ${(off*f).toFixed(2)} K → Thermostat sieht ${(r-off*f).toFixed(1)}`});
+ document.getElementById('out2').innerHTML=`Wunsch <b>${T} °C</b>, voller Abzug <b>${off.toFixed(2)} K</b>:<br>`+ex.join('<br>')+'<br><small>Erreicht der Raum die Wunschtemperatur, ist der Abzug 0 und das Thermostat sieht den echten Wert → Ventil schließt.</small>'}
+draw();
+</script></body></html>

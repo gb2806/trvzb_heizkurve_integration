@@ -1,0 +1,173 @@
+{
+  "config": {
+    "abort": {
+      "no_house": "Lege zuerst mindestens eine Heizkurve an (»🏠 Heizkurve anlegen«). Danach kannst du Räume hinzufügen."
+    },
+    "step": {
+      "user": {
+        "title": "TRVZB Heizkurve",
+        "description": "Was möchtest du anlegen? Zuerst einmal pro Haus die Heizkurve, danach jeden Raum.",
+        "menu_options": {
+          "house": "🏠 Heizkurve anlegen (zuerst; auch mehrere möglich, z. B. Heizkörper und Fußbodenheizung)",
+          "room": "🛋️ Raum mit Thermostat(en) hinzufügen"
+        }
+      },
+      "house": {
+        "title": "🏠 Heizkurve anlegen",
+        "description": "Die Kurve gilt für alle Räume. Je kälter es draußen ist, desto stärker wird dem Thermostat eine kältere Raumtemperatur gemeldet, damit das Ventil weiter öffnet.\n\nAbzug = min(Maximum, Basis + Steigung × max(0, Referenz − Außentemperatur))\nBeispiel: 0,5 + 0,08 × (18 − (−2)) = 2,1 K.\n\nDie Werte kannst du später als Regler ändern.",
+        "data": {
+          "name": "🟢 Name der Heizkurve",
+          "outdoor_sensor": "🟢 Außentemperatursensor",
+          "base": "🟡 Basis (K)",
+          "slope": "🟡 Steigung (K pro Grad)",
+          "reference": "🟡 Referenz / Heizgrenze (°C)",
+          "maximum": "🟡 Maximum (K)"
+        },
+        "data_description": {
+          "name": "Frei wählbar, z. B. »Heizkörper« oder »Fußbodenheizung«. Du kannst mehrere Heizkurven anlegen und jedem Raum eine zuordnen. Später jederzeit unter »Konfigurieren« umbenennbar.",
+          "outdoor_sensor": "Pflicht: Temperatursensor draußen (Wetterstation, Zigbee-Sensor, …).",
+          "base": "Grundabzug, sobald geheizt wird.",
+          "slope": "Zusätzlicher Abzug pro Grad, das es draußen kälter ist als die Referenz.",
+          "reference": "Ab dieser Außentemperatur gibt es keinen Zusatz mehr.",
+          "maximum": "Mehr als das wird nie abgezogen (Sicherheitsgrenze)."
+        }
+      },
+      "room": {
+        "title": "🛋️ Raum hinzufügen",
+        "description": "🟢 = Pflicht · 🟡 = empfohlen (Standard passt meistens). Feinschliff und Ausfall-Einstellungen findest du später unter »Konfigurieren« des Raums. Dieser Raum bekommt einen eigenen Thermostat zur Bedienung.",
+        "data": {
+          "name": "🟢 Name des Raums",
+          "trvs": "🟢 Thermostate (SONOFF TRVZB)",
+          "room_sensor": "🟢 Raumtemperatursensor (extern)",
+          "curve_entity": "🟢 Heizkurve des Hauses",
+          "load_factor": "🟡 Heizlast-Faktor",
+          "deviation": "🟡 Raumabweichung (K)",
+          "window_sensors": "🟡 Fenstersensoren (optional)",
+          "window_action": "🟡 Bei offenem Fenster",
+          "window_temp": "🟡 Temperatur bei offenem Fenster (°C)"
+        },
+        "data_description": {
+          "trvs": "Einer oder mehrere. Fällt einer aus, laufen die anderen weiter. Die Zigbee2MQTT-Entitäten werden automatisch gefunden.",
+          "room_sensor": "Echter Sensor im Raum (Sitzhöhe, nicht am Heizkörper). Fällt er aus, nutzen die Thermostate ihren internen Sensor und du bekommst eine Warnung.",
+          "curve_entity": "Der Sensor »… Heizkurve Offset« der Heizkurve, die für diesen Raum gelten soll.",
+          "load_factor": "1,0 = normal. Groß, kalt oder viel Glas: höher (z. B. 1,3). Klein oder gut gedämmt: niedriger (z. B. 0,8).",
+          "deviation": "0 lassen. Heizt der Raum zu schwach: z. B. +0,5. Zu stark: z. B. −0,5.",
+          "window_sensors": "Optional, leer lassen wenn keine vorhanden. Ein offenes Fenster genügt. Ausgefallene Sensoren zählen als geschlossen.",
+          "window_action": "Absenken ist für die meisten ideal.",
+          "window_temp": "Gilt bei »Absenken« und »Reset«."
+        }
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Einstellungen",
+        "description": "🟢 = Pflicht · 🟡 = empfohlen. Im nächsten Schritt folgen die optionalen Feineinstellungen (⚪).",
+        "data": {
+          "name": "🟢 Name",
+          "outdoor_sensor": "🟢 Außentemperatursensor",
+          "base": "🟡 Basis (K)",
+          "slope": "🟡 Steigung (K pro Grad)",
+          "reference": "🟡 Referenz / Heizgrenze (°C)",
+          "maximum": "🟡 Maximum (K)",
+          "trvs": "🟢 Thermostate (SONOFF TRVZB)",
+          "room_sensor": "🟢 Raumtemperatursensor (extern)",
+          "curve_entity": "🟢 Heizkurve des Hauses",
+          "load_factor": "🟡 Heizlast-Faktor",
+          "deviation": "🟡 Raumabweichung (K)",
+          "window_sensors": "🟡 Fenstersensoren (optional)",
+          "window_action": "🟡 Bei offenem Fenster",
+          "window_temp": "🟡 Temperatur bei offenem Fenster (°C)"
+        }
+      },
+      "advanced": {
+        "title": "⚪ Feinschliff (optional)",
+        "description": "Alles hier hat sinnvolle Standardwerte. Du kannst einfach auf »Absenden« klicken.",
+        "data": {
+          "offset_mode": "⚪ Wann gilt der Abzug?",
+          "fade_band": "⚪ Abblendbereich (K)",
+          "curve_target": "⚪ Wo wirkt die Heizkurve?",
+          "offset_min": "⚪ Kleinster Abzug (K)",
+          "offset_max": "⚪ Größter Abzug in diesem Raum (K)",
+          "fallback_offset": "⚪ Ersatz-Abzug (K)",
+          "sensor_strategy": "⚪ Umgang mit mehreren Thermostaten",
+          "calibration_min_change": "⚪ Kleinste Kalibrier-Änderung (K)",
+          "sensor_option_external": "⚪ Auswahlwert »externer Sensor«",
+          "sensor_option_internal": "⚪ Auswahlwert »interner Sensor«",
+          "update_interval": "⚪ Raumwert erneut senden alle (min)",
+          "sensor_max_age": "⚪ Raumsensor gilt als ausgefallen nach (min)",
+          "window_open_delay": "⚪ Wartezeit »Fenster offen« (s)",
+          "window_close_delay": "⚪ Wartezeit »Fenster zu« (s)",
+          "window_max_open": "⚪ Max. Offen-Dauer eines Fensters (min)",
+          "reset_on_off": "⚪ Bei »Aus« zurück auf internen Sensor",
+          "reset_mode": "⚪ Reset-Strenge",
+          "cold_tolerance": "⚪ Heizen ab Soll minus (K)",
+          "hot_tolerance": "⚪ Heizen stoppt bei Soll plus (K)",
+          "min_temp": "⚪ Kleinste Wunschtemperatur (°C)",
+          "max_temp": "⚪ Größte Wunschtemperatur (°C)",
+          "target_step": "⚪ Schrittweite (K)"
+        },
+        "data_description": {
+          "offset_mode": "Optional, weil »Abblenden« das Überheizen am besten verhindert.",
+          "fade_band": "Optional, weil 1,0 K für fast alle Räume passt.",
+          "curve_target": "Optional: Standard meldet dem Thermostat eine etwas niedrigere Raumtemperatur, die Wunschtemperatur am Display bleibt richtig.",
+          "offset_min": "Optional, weil 0 sinnvoll ist.",
+          "offset_max": "Optional, weil die Heizkurve schon ein Maximum hat. Zusätzliche Grenze nur für diesen Raum.",
+          "fallback_offset": "Optional, gilt nur wenn die Heizkurve ausfällt.",
+          "sensor_strategy": "Optional: Standard ist die einfachste und genaueste Lösung (alle Thermostate bekommen denselben Raumwert).",
+          "calibration_min_change": "Optional, wirkt nur bei den Kalibrier-Varianten.",
+          "sensor_option_external": "Optional, wird automatisch erkannt (z. B. remote_temperature). Nur bei abweichender Firmware eintragen.",
+          "sensor_option_internal": "Optional, wird automatisch erkannt (z. B. local_temperature).",
+          "update_interval": "Optional, 30 Minuten passt. Verhindert, dass der Thermostat auf seinen internen Sensor zurückfällt.",
+          "sensor_max_age": "Optional, 180 Minuten ist für Zigbee üblich. 0 = nicht prüfen.",
+          "window_open_delay": "Optional, 30 Sekunden ignoriert kurzes Lüften.",
+          "window_close_delay": "Optional, verhindert sofortiges Hochheizen beim kurzen Zumachen.",
+          "window_max_open": "Optional, Schutz vor defekten Fenstersensoren. 0 = unbegrenzt.",
+          "reset_on_off": "Optional, bei Ausfall des Raumsensors passiert der Wechsel IMMER.",
+          "reset_mode": "Optional: »Streng« setzt zusätzlich die Kalibrierung auf 0.",
+          "cold_tolerance": "Optional, Hysterese für die Anzeige »heizt«.",
+          "hot_tolerance": "Optional, Hysterese für die Anzeige »heizt«.",
+          "min_temp": "Optional.",
+          "max_temp": "Optional.",
+          "target_step": "Optional."
+        }
+      }
+    }
+  },
+  "selector": {
+    "window_action": {
+      "options": {
+        "lower": "Absenken auf Fenster-Temperatur (empfohlen)",
+        "off": "Thermostat ausschalten",
+        "reset": "Reset: Thermostat nutzt internen Sensor und niedrige Temperatur"
+      }
+    },
+    "offset_mode": {
+      "options": {
+        "fade": "Abblenden kurz vor Wunschtemperatur (empfohlen)",
+        "demand": "Nur solange der Raum heizt",
+        "always": "Immer voll (Raum kann überheizen)"
+      }
+    },
+    "curve_target": {
+      "options": {
+        "actual": "Gemeldete Raumtemperatur senken (empfohlen)",
+        "setpoint": "Wunschtemperatur am Thermostat erhöhen"
+      }
+    },
+    "sensor_strategy": {
+      "options": {
+        "external_input": "Externer Wert an alle Thermostate (empfohlen)",
+        "calibration_individual": "Kalibrierung je Thermostat einzeln",
+        "calibration_mean": "Kalibrierung gemeinsam (Mittelwert)"
+      }
+    },
+    "reset_mode": {
+      "options": {
+        "soft": "Sanft: nur zurück auf internen Sensor (empfohlen)",
+        "strict": "Streng: interner Sensor UND Kalibrierung auf 0"
+      }
+    }
+  }
+}

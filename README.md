@@ -1,0 +1,42 @@
+# TRVZB Heizkurve – eigene Integration (Home Assistant + Zigbee2MQTT)
+
+**Ungetestet in einer echten HA-Installation.** Die Rechenlogik ist getestet (`python3 tests/test_logic.py`),
+die HA-Teile sind nur auf Syntax geprüft. Bitte zuerst mit einem Raum ausprobieren und Fehler aus dem Log (Einstellungen → System → Protokolle) melden.
+
+## Installation über HACS (empfohlen, per GitHub)
+1. Auf github.com ein neues Repository `trvzb_heizkurve` anlegen (Public) und den **Inhalt dieses Ordners** hochladen (»Add file → Upload files«, den Ordner `.github` nicht vergessen, er ist optional).
+2. In `custom_components/trvzb_heizkurve/manifest.json` `DEIN-NAME` durch deinen GitHub-Namen ersetzen.
+3. In Home Assistant: HACS → Menü (drei Punkte) → **Benutzerdefinierte Repositories** → URL des Repos eintragen → Kategorie **Integration** → Hinzufügen.
+4. In HACS »TRVZB Heizkurve« öffnen → Herunterladen → Home Assistant neu starten.
+5. Weiter bei »Einrichtung«. Updates: neue Dateien ins Repo hochladen, optional als »Release« veröffentlichen; HACS meldet dann ein Update.
+
+Voraussetzung: HACS ist in deinem Home Assistant installiert. Ein privates Repo geht mit HACS nicht ohne Zugangsdaten, nimm ein öffentliches.
+
+## Installation von Hand (ohne GitHub)
+1. Ordner `custom_components/trvzb_heizkurve` nach `/config/custom_components/` kopieren.
+2. Home Assistant neu starten.
+3. (Einrichtung) Einstellungen → Geräte & Dienste → Integration hinzufügen → **TRVZB Heizkurve**.
+4. Zuerst **🏠 Heizkurve anlegen**: Name, Außensensor und 4 Werte. Es entstehen der Sensor `Heizkurve Offset` und vier Regler. Du kannst **mehrere Heizkurven** mit eigenen Namen anlegen (z. B. »Heizkörper« und »Fußbodenheizung«) und jedem Raum eine zuordnen.
+5. Dann pro Raum **🛋️ Raum hinzufügen**: Thermostate, Raumsensor, Heizkurve, optional Fenster. Es entsteht ein Thermostat `climate.<raumname>`.
+6. **Umbenennen:** Heizkurve oder Raum → »Konfigurieren« → Name ändern. Feineinstellungen ebenfalls dort über »Konfigurieren« am Raum (Abschnitt ⚪ optional).
+
+## Heizkurve ansehen und modellieren
+- Die vier Regler (Basis, Steigung, Referenz, Maximum) sind Entitäten und live änderbar (Gerät »Heizkurve Haus«).
+- Der Sensor `Heizkurve Offset` hat das Attribut `kurve` (Außentemperatur → Offset) für Diagramme, z. B. ApexCharts.
+- Der Raum-Thermostat zeigt als Attribute: Offset, gemeldete TRV-Temperatur, TRV-Soll, Fenster offen, Fallback aktiv, Probleme.
+- `heizkurve_simulator.html` im Browser öffnen: Regler bewegen, Kurve und Abblenden sehen, Werte dann übernehmen.
+
+## Überheizen verhindern (Abblenden)
+Der Abzug wird kleiner, je näher der Raum an die Wunschtemperatur kommt (Abblendbereich, Standard 1,0 K).
+Beispiel Wunsch 22 °C, voller Abzug 2,0 K: Raum 21,0 → Thermostat sieht 19,0 · 21,5 → 20,5 · 21,9 → 21,7 · 22,0 → 22,0 (Ventil schließt).
+
+## Ausfälle (Warnung in der HA-Glocke + Ereignis `trvzb_heizkurve_problem`)
+- Raumsensor weg/leer/veraltet → alle TRVs auf internen Sensor, Soll bleibt.
+- Ein TRV weg → übersprungen, die anderen laufen.
+- Fenstersensor weg → gilt als geschlossen; dauerhaft »offen« → wird ignoriert.
+- Heizkurve/Außensensor weg → Ersatz-Offset.
+- Warnung erscheint nach 5 Minuten Dauer. Für Push: Automation mit Auslöser »Ereignis `trvzb_heizkurve_problem`«.
+
+## Z2M-Checkliste
+TRV-Entitäten `number.*_external_temperature_input`, `select.*_temperature_sensor_select`, `number.*_local_temperature_calibration` müssen existieren (Z2M ≥ 2.1.2, TRVZB-Firmware ≥ 1.2.1).
+TRV-eigene Fenstererkennung ausschalten. TRV nicht zusätzlich in anderen Automationen steuern.
