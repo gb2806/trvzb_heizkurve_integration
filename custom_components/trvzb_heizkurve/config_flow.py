@@ -1,7 +1,6 @@
 """Einrichtung per Oberfläche: »Haus« (Heizkurve, 1x) und »Raum« (pro Raum)."""
 from __future__ import annotations
 
-import logging
 from typing import Any
 
 import voluptuous as vol
@@ -70,49 +69,15 @@ from .const import (
 )
 
 
-_LOGGER = logging.getLogger(__name__)
-
-
 def _num(lo, hi, step, unit=None, mode="box"):
     return sel.NumberSelector(
         sel.NumberSelectorConfig(min=lo, max=hi, step=step, unit_of_measurement=unit, mode=sel.NumberSelectorMode(mode))
     )
 
 
-OPTION_LABELS = {
-    "window_action": {
-        WIN_LOWER: "Absenken auf Fenster-Temperatur (empfohlen)",
-        WIN_OFF: "Thermostat ausschalten",
-        WIN_RESET: "Reset: Thermostat nutzt internen Sensor und niedrige Temperatur",
-    },
-    "offset_mode": {
-        MODE_FADE: "Abblenden kurz vor Wunschtemperatur (empfohlen)",
-        MODE_DEMAND: "Nur solange der Raum heizt",
-        MODE_ALWAYS: "Immer voll (Raum kann überheizen)",
-    },
-    "curve_target": {
-        CURVE_ACTUAL: "Gemeldete Raumtemperatur senken (empfohlen)",
-        CURVE_SETPOINT: "Wunschtemperatur am Thermostat erhöhen",
-    },
-    "sensor_strategy": {
-        STRAT_EXTERNAL: "Externer Wert an alle Thermostate (empfohlen)",
-        STRAT_CAL_IND: "Kalibrierung je Thermostat einzeln",
-        STRAT_CAL_MEAN: "Kalibrierung gemeinsam (Mittelwert)",
-    },
-    "reset_mode": {
-        RESET_SOFT: "Sanft: nur zurück auf internen Sensor (empfohlen)",
-        RESET_STRICT: "Streng: interner Sensor UND Kalibrierung auf 0",
-    },
-}
-
-
 def _dropdown(options: list[str], key: str):
-    labels = OPTION_LABELS[key]
     return sel.SelectSelector(
-        sel.SelectSelectorConfig(
-            options=[{"value": o, "label": labels[o]} for o in options],
-            mode=sel.SelectSelectorMode.DROPDOWN,
-        )
+        sel.SelectSelectorConfig(options=options, translation_key=key, mode=sel.SelectSelectorMode.DROPDOWN)
     )
 
 
@@ -142,13 +107,13 @@ def _basic_schema(d: dict, *, with_name: bool) -> vol.Schema:
     s.update(
         {
             vol.Required(CONF_TRVS, default=d.get(CONF_TRVS, vol.UNDEFINED)): sel.EntitySelector(
-                sel.EntitySelectorConfig(domain="climate", multiple=True)
+                sel.EntitySelectorConfig(domain="climate", integration="mqtt", multiple=True)
             ),
             vol.Required(CONF_ROOM_SENSOR, default=d.get(CONF_ROOM_SENSOR, vol.UNDEFINED)): sel.EntitySelector(
                 sel.EntitySelectorConfig(domain="sensor", device_class="temperature")
             ),
             vol.Required(CONF_CURVE_ENTITY, default=d.get(CONF_CURVE_ENTITY, vol.UNDEFINED)): sel.EntitySelector(
-                sel.EntitySelectorConfig(domain="sensor")
+                sel.EntitySelectorConfig(domain="sensor", integration=DOMAIN)
             ),
             vol.Required(CONF_LOAD_FACTOR, default=_d(d, CONF_LOAD_FACTOR, ROOM_DEFAULTS)): _num(0.3, 3, 0.05),
             vol.Required(CONF_DEVIATION, default=_d(d, CONF_DEVIATION, ROOM_DEFAULTS)): _num(-5, 5, 0.1, "K"),
@@ -216,35 +181,16 @@ class TrvzbConfigFlow(ConfigFlow, domain=DOMAIN):
         return self.async_show_form(step_id="house", data_schema=_house_schema({}))
 
     async def async_step_room(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        # Diagnose: erscheint in den Protokollen, sobald der Raum-Schritt erreicht wird
-        _LOGGER.warning("TRVZB Heizkurve 0.1.2: Raum-Schritt gestartet (user_input=%s)", user_input is not None)
+        has_house = any(
+            e.data.get(CONF_ENTRY_TYPE) == TYPE_HOUSE for e in self._async_current_entries(include_ignore=False)
+        )
+        if not has_house:
+            return self.async_abort(reason="no_house")
         if user_input is not None:
             return self.async_create_entry(
                 title=user_input[CONF_NAME], data={CONF_ENTRY_TYPE: TYPE_ROOM, **ROOM_DEFAULTS, **user_input}
             )
-        defaults: dict[str, Any] = {}
-        try:
-            # Heizkurven-Sensor vorauswählen (der erste der angelegten Heizkurven)
-            from homeassistant.helpers import entity_registry as er
-
-            reg = er.async_get(self.hass)
-            house_ids = {
-                e.entry_id
-                for e in self._async_current_entries(include_ignore=False)
-                if e.data.get(CONF_ENTRY_TYPE) == TYPE_HOUSE
-            }
-            for ent in reg.entities.values():
-                if ent.platform == DOMAIN and ent.domain == "sensor" and ent.config_entry_id in house_ids:
-                    defaults[CONF_CURVE_ENTITY] = ent.entity_id
-                    break
-        except Exception:  # noqa: BLE001
-            _LOGGER.debug("Vorauswahl der Heizkurve nicht möglich", exc_info=True)
-        try:
-            schema = _basic_schema(defaults, with_name=True)
-        except Exception as err:  # noqa: BLE001
-            _LOGGER.exception("Formular für Raum konnte nicht erstellt werden")
-            return self.async_abort(reason="form_error", description_placeholders={"error": repr(err)})
-        return self.async_show_form(step_id="room", data_schema=schema)
+        return self.async_show_form(step_id="room", data_schema=_basic_schema({}, with_name=True))
 
     @staticmethod
     @callback

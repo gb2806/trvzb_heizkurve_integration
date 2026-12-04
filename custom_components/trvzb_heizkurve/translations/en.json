@@ -1,8 +1,7 @@
 {
   "config": {
     "abort": {
-      "no_house": "Lege zuerst mindestens eine Heizkurve an (»🏠 Heizkurve anlegen«). Danach kannst du Räume hinzufügen.",
-      "form_error": "Das Formular konnte nicht erstellt werden: {error}"
+      "no_house": "Lege zuerst mindestens eine Heizkurve an (»🏠 Heizkurve anlegen«). Danach kannst du Räume hinzufügen."
     },
     "step": {
       "user": {
