@@ -2,16 +2,16 @@
   "domain": "trvzb_heizkurve",
   "name": "TRVZB Heizkurve",
   "codeowners": [
-    "@gb2806"
+    "@DEIN-NAME"
   ],
   "config_flow": true,
-  "documentation": "https://github.com/gb2806/trvzb_heizkurve",
+  "documentation": "https://github.com/DEIN-NAME/trvzb_heizkurve",
   "integration_type": "service",
   "iot_class": "calculated",
-  "issue_tracker": "https://github.com/gb2806/trvzb_heizkurve/issues",
+  "issue_tracker": "https://github.com/DEIN-NAME/trvzb_heizkurve/issues",
   "after_dependencies": [
     "mqtt"
   ],
   "requirements": [],
-  "version": "0.1.0"
+  "version": "0.1.2"
 }
